@@ -1,0 +1,107 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Doubletide</title>
+<meta name="claude:search" content="Doubletide is a sliding number puzzle in the style of 2048. Swipe or use arrow keys to merge matching tiles on a 4 by 4 grid and reach 2048. It has score, best score, undo and a sea-colored look.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap">
+<style>
+/* one centered column: header, square board, controls */
+:root{--bg:#eaf4f4;--fg:#0f2e3d;--board:#b9d6d8;--cell:#cfe4e5;--btn:#0f4c5c;--btnfg:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#081a24;--fg:#e3f4f4;--board:#12303f;--cell:#193d4e;--btn:#7fd6cf;--btnfg:#062029;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#081a24;--fg:#e3f4f4;--board:#12303f;--cell:#193d4e;--btn:#7fd6cf;--btnfg:#062029;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:Fredoka,system-ui,sans-serif}
+main{max-width:420px;margin:auto;padding-block:20px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:14px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+h1{margin:0;font-size:30px}
+.scores{display:flex;gap:16px;text-align:right;font-size:12px}
+.scores b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+#board{position:relative;aspect-ratio:1;background:var(--board);border-radius:16px;touch-action:none;container-type:inline-size;user-select:none}
+.cell,.tile{position:absolute;width:22%;height:22%;left:2.4%;top:2.4%;transform:translate(calc(var(--c)*110.91%),calc(var(--r)*110.91%))}
+.cell{background:var(--cell);border-radius:10px}
+.tile{transition:transform .11s ease-out}
+.tile div{width:100%;height:100%;display:grid;place-items:center;border-radius:10px;font-weight:700;font-size:9cqw}
+.pop div{animation:pop .18s}
+@keyframes pop{0%{transform:scale(.6)}70%{transform:scale(1.08)}}
+#over{position:absolute;inset:0;border-radius:16px;background:rgba(5,25,35,.82);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;font-size:26px;z-index:2}
+button{font:600 16px Fredoka,system-ui,sans-serif;background:var(--btn);color:var(--btnfg);border:0;border-radius:10px;padding:10px 18px;cursor:pointer}
+button:disabled{opacity:.4}
+button:focus-visible{outline:3px solid var(--fg);outline-offset:2px}
+#over button{background:#7fd6cf;color:#062029}
+p{margin:0;font-size:14px;text-align:center}
+@media (prefers-reduced-motion:reduce){.tile{transition:none}.pop div{animation:none}}
+</style>
+<main>
+<header><h1>Doubletide</h1><div class="scores"><span>Score<b id="score">0</b></span><span>Best<b id="best">0</b></span></div></header>
+<div id="board" aria-label="Game board"><div id="over" hidden><span id="msg"></span><button id="go"></button></div></div>
+<div class="row"><button id="undo">Undo</button><button id="new">New game</button></div>
+<p>Swipe or use arrow keys / WASD. Matching tiles merge. Reach 2048.</p>
+<p id="live" aria-live="polite" hidden></p>
+</main>
+<script>
+// pure move: dir 0 left, 1 up, 2 right, 3 down
+function move(tiles,dir){
+  const out=[],gone=[];let gain=0,moved=false;
+  for(let line=0;line<4;line++){
+    const pos=i=>{const j=dir<2?i:3-i;return dir%2?{r:j,c:line}:{r:line,c:j}};
+    let n=0,last=null;
+    for(let i=0;i<4;i++){
+      const p=pos(i),t=tiles.find(t=>t.r===p.r&&t.c===p.c);
+      if(!t)continue;
+      if(last&&!last.merged&&last.v===t.v){
+        last.v*=2;last.merged=true;gain+=last.v;moved=true;
+        gone.push({...t,r:last.r,c:last.c});
+      }else{
+        const q=pos(n++);if(q.r!==t.r||q.c!==t.c)moved=true;
+        last={id:t.id,v:t.v,...q};out.push(last);
+      }
+    }
+  }
+  return {tiles:out,gone,gain,moved};
+}
+const $=id=>document.getElementById(id),board=$('board'),els=new Map();
+for(let i=0;i<16;i++){const d=document.createElement('div');d.className='cell';d.style.setProperty('--r',i>>2);d.style.setProperty('--c',i%4);board.appendChild(d)}
+const colors=['#f4fbfa','#c9efe6','#8fdccf','#52c2bd','#2a9fae','#1f7d9c','#235c8a','#3b4a8c','#6a4596','#a2458a','#f2b84b','#ff7a59'];
+let S,prev=null,best=0;
+try{best=+localStorage.getItem('dt-best')||0}catch(e){}
+function spawn(){
+  const free=[];for(let r=0;r<4;r++)for(let c=0;c<4;c++)if(!S.tiles.some(t=>t.r===r&&t.c===c))free.push({r,c});
+  if(free.length)S.tiles.push({id:S.next++,v:Math.random()<.9?2:4,...free[Math.random()*free.length|0]});
+}
+function draw(gone=[]){
+  const keep=new Set(S.tiles.map(t=>t.id));
+  for(const g of gone){const e=els.get(g.id);if(e){e.style.setProperty('--r',g.r);e.style.setProperty('--c',g.c);els.delete(g.id);setTimeout(()=>e.remove(),120)}}
+  for(const[id,e]of els)if(!keep.has(id)){e.remove();els.delete(id)}
+  for(const t of S.tiles){
+    let e=els.get(t.id);
+    if(!e){e=document.createElement('div');e.innerHTML='<div></div>';els.set(t.id,e);board.appendChild(e);e.className='tile pop'}
+    else{e.className='tile';if(t.merged){void e.offsetWidth;e.className='tile pop'}}
+    e.style.setProperty('--r',t.r);e.style.setProperty('--c',t.c);
+    const k=Math.min(Math.log2(t.v),12)-1,d=e.firstChild;
+    d.textContent=t.v;d.style.background=colors[k];d.style.color=(k<4||k>9)?'#0f2e3d':'#fff';
+    d.style.fontSize=t.v<100?'10cqw':t.v<1000?'8.5cqw':'7cqw';
+  }
+  best=Math.max(best,S.score);
+  try{localStorage.setItem('dt-best',best);localStorage.setItem('dt-game',JSON.stringify(S))}catch(e){}
+  $('score').textContent=S.score;$('best').textContent=best;$('undo').disabled=!prev;
+  const stuck=S.tiles.length===16&&[0,1,2,3].every(d=>!move(S.tiles,d).moved);
+  const won=!S.kept&&S.tiles.some(t=>t.v>=2048);
+  $('over').hidden=!(stuck||won);
+  if(stuck||won){$('msg').textContent=won?'You made 2048!':'No moves left';$('go').textContent=won?'Keep going':'Play again';
+    $('go').onclick=won?()=>{S.kept=true;draw()}:start}
+}
+function start(){S={tiles:[],score:0,next:1,kept:false};prev=null;els.forEach(e=>e.remove());els.clear();spawn();spawn();draw()}
+function play(dir){
+  if(!$('over').hidden)return;
+  const m=move(S.tiles,dir);if(!m.moved)return;
+  prev=JSON.stringify(S);S.tiles=m.tiles;S.score+=m.gain;spawn();draw(m.gone);
+}
+$('new').onclick=start;
+$('undo').onclick=()=>{if(!prev)return;S=JSON.parse(prev);prev=null;S.tiles.forEach(t=>delete t.merged);els.forEach(e=>e.remove());els.clear();draw()};
+addEventListener('keydown',e=>{const d={ArrowLeft:0,a:0,ArrowUp:1,w:1,ArrowRight:2,d:2,ArrowDown:3,s:3}[e.key];if(d!==undefined&&!e.ctrlKey&&!e.metaKey){e.preventDefault();play(d)}});
+let p=null;
+board.addEventListener('pointerdown',e=>p={x:e.clientX,y:e.clientY});
+addEventListener('pointerup',e=>{if(!p)return;const x=e.clientX-p.x,y=e.clientY-p.y;p=null;if(Math.max(Math.abs(x),Math.abs(y))<24)return;play(Math.abs(x)>Math.abs(y)?(x>0?2:0):(y>0?3:1))});
+addEventListener('pointercancel',()=>p=null);
+try{const s=JSON.parse(localStorage.getItem('dt-game'));if(s&&s.tiles.length){S=s;S.tiles.forEach(t=>delete t.merged);draw()}else start()}catch(e){start()}
+</script>
+
+</body></html>
